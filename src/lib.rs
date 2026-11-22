@@ -124,7 +124,6 @@ pub mod time;
 
 pub mod timer_wheel;
 
-/// The TLS module. Provides a TLS wrapper around TCP streams.
 pub mod tls;
 
 //-----------------------------------------------------------------------------
