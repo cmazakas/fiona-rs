@@ -29,19 +29,30 @@ use std::{
 
 use crate::net::TcpStream;
 
+/// An Error translating rustls' specific errors along with networking errors.
 #[derive(Debug, PartialEq)]
 pub enum Error {
+    /// We received an unexpected Error.
     UnknownError,
+    /// The TLS handshake failed.
     BadHandshake,
+    /// Plaintext was unable to be written into the internal TLS buffers.
     PlaintextWriteFailed,
+    /// Ciphertext was unable to be written into he internal TLS buffers.
     CiphertextWriteFailed,
+    /// Sending data on the underlying stream socket failed.
     TcpSendFailed,
+    /// Receiving data on the underlying stream socket failed.
     TcpRecvFailed,
     /// We received an unexpected EOF without first seeing the `close_notify`.
     UnexpectedEof,
+    /// An internal rustls error was encountered during `read_tls`.
     InternalReadFailed,
+    /// We received invalid ciphertext from the remote.
     InvalidCiphertext,
+    /// The provided [`ServerConfig`](rustls::ServerConfig) was invalid.
     InvalidServerConfiguration,
+    /// The provided [`ClientConfig`](rustls::ClientConfig) was invalid.
     InvalidClientConfiguration,
 }
 
@@ -408,6 +419,9 @@ pub async fn server_handshake(
     Ok(tls_stream)
 }
 
+/// Start a TLS client-side handshake, using the provided [`ClientConfig`](rustls::ClientConfig).
+/// This is the function that clients use once they've connected to a remote and
+/// want to send encrypted data.
 pub async fn client_handshake(
     stream: TcpStream, config: Arc<rustls::ClientConfig>,
     server_name: rustls_pki_types::ServerName<'static>,
