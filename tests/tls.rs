@@ -5,6 +5,7 @@
 use rand::{Rng, SeedableRng};
 use rustls_pki_types::pem::PemObject;
 use std::{
+    assert_matches,
     cell::RefCell,
     future::poll_fn,
     io::{Read, Write},
@@ -960,88 +961,6 @@ fn tls_concurrent_read_write_intermittent_shutdown() {
 }
 
 #[test]
-fn tls_handshake_errors() {
-    let mut ioc = fiona::IoContext::new();
-    let ex = ioc.get_executor();
-
-    ex.register_buf_group(5, 1024, 1024).unwrap();
-
-    let acceptor = fiona::net::TcpListener::bind_ipv6(&ex, Ipv6Addr::LOCALHOST, 0).unwrap();
-    let port = acceptor.port();
-
-    ex.spawn({
-        let acceptor = acceptor.clone();
-        async move {
-            let stream = acceptor.accept().await.unwrap();
-            stream.set_buf_group(5);
-
-            let tls_stream = fiona::tls::server_handshake(stream, make_server_config()).await;
-            assert!(tls_stream.is_err());
-            assert_eq!(tls_stream.unwrap_err(), fiona::tls::Error::BadHandshake);
-        }
-    });
-
-    ex.spawn({
-        let ex = ex.clone();
-        async move {
-            let stream = fiona::net::TcpClient::new(&ex)
-                .connect_ipv6(Ipv6Addr::LOCALHOST, port)
-                .await
-                .unwrap();
-
-            stream.set_buf_group(5);
-
-            let (n, _buf) = stream
-                .send(String::from("Hello, world!").into_bytes())
-                .await;
-
-            assert!(n.is_ok());
-        }
-    });
-
-    let n = ioc.run();
-    assert_eq!(n, 2);
-
-    ex.spawn({
-        let acceptor = acceptor.clone();
-        async move {
-            let stream = acceptor.accept().await.unwrap();
-            stream.set_buf_group(5);
-
-            let (n, _buf) = stream
-                .send(String::from("Hello, world!").into_bytes())
-                .await;
-
-            assert!(n.is_ok());
-        }
-    });
-
-    ex.spawn({
-        let ex = ex.clone();
-        async move {
-            let stream = fiona::net::TcpClient::new(&ex)
-                .connect_ipv6(Ipv6Addr::LOCALHOST, port)
-                .await
-                .unwrap();
-
-            stream.set_buf_group(5);
-
-            let tls_stream = fiona::tls::client_handshake(
-                stream,
-                make_client_config(),
-                "localhost".try_into().unwrap(),
-            )
-            .await;
-            assert!(tls_stream.is_err());
-            assert_eq!(tls_stream.unwrap_err(), fiona::tls::Error::BadHandshake);
-        }
-    });
-
-    let n = ioc.run();
-    assert_eq!(n, 2);
-}
-
-#[test]
 fn tls_write_flush_in_progress() {
     // Test what happens when we continue to write() while a flush() operation
     // is active.
@@ -1176,4 +1095,157 @@ fn tls_write_flush_in_progress() {
 
     let n = ioc.run();
     assert_eq!(n, 4);
+}
+
+#[test]
+fn tls_handshake_errors() {
+    // Test handshake failures that occur as a result of the peer sending
+    // invalid data.
+
+    let mut ioc = fiona::IoContext::new();
+    let ex = ioc.get_executor();
+
+    ex.register_buf_group(5, 1024, 1024).unwrap();
+
+    let acceptor = fiona::net::TcpListener::bind_ipv6(&ex, Ipv6Addr::LOCALHOST, 0).unwrap();
+    let port = acceptor.port();
+
+    // Client sends in valid handshake data.
+
+    ex.spawn({
+        let acceptor = acceptor.clone();
+        async move {
+            let stream = acceptor.accept().await.unwrap();
+            stream.set_buf_group(5);
+
+            let tls_stream = fiona::tls::server_handshake(stream, make_server_config()).await;
+            assert!(tls_stream.is_err());
+            assert_eq!(tls_stream.unwrap_err(), fiona::tls::Error::BadHandshake);
+        }
+    });
+
+    ex.spawn({
+        let ex = ex.clone();
+        async move {
+            let stream = fiona::net::TcpClient::new(&ex)
+                .connect_ipv6(Ipv6Addr::LOCALHOST, port)
+                .await
+                .unwrap();
+
+            stream.set_buf_group(5);
+
+            let (n, _buf) = stream
+                .send(String::from("Hello, world!").into_bytes())
+                .await;
+
+            assert!(n.is_ok());
+        }
+    });
+
+    let n = ioc.run();
+    assert_eq!(n, 2);
+
+    // Server sends invalid data.
+
+    ex.spawn({
+        let acceptor = acceptor.clone();
+        async move {
+            let stream = acceptor.accept().await.unwrap();
+            stream.set_buf_group(5);
+
+            let (n, _buf) = stream
+                .send(String::from("Hello, world!").into_bytes())
+                .await;
+
+            assert!(n.is_ok());
+        }
+    });
+
+    ex.spawn({
+        let ex = ex.clone();
+        async move {
+            let stream = fiona::net::TcpClient::new(&ex)
+                .connect_ipv6(Ipv6Addr::LOCALHOST, port)
+                .await
+                .unwrap();
+
+            stream.set_buf_group(5);
+
+            let tls_stream = fiona::tls::client_handshake(
+                stream,
+                make_client_config(),
+                "localhost".try_into().unwrap(),
+            )
+            .await;
+            assert!(tls_stream.is_err());
+            assert_eq!(tls_stream.unwrap_err(), fiona::tls::Error::BadHandshake);
+        }
+    });
+
+    let n = ioc.run();
+    assert_eq!(n, 2);
+}
+
+#[test]
+fn tls_send_invalid_data_midstream() {
+    let mut ioc = fiona::IoContext::new();
+    let ex = ioc.get_executor();
+
+    ex.register_buf_group(17, 1024, 1024).unwrap();
+
+    let acceptor = fiona::net::TcpListener::bind_ipv6(&ex, Ipv6Addr::LOCALHOST, 0).unwrap();
+    let port = acceptor.port();
+
+    ex.spawn({
+        async move {
+            let stream = acceptor.accept().await.unwrap();
+            stream.set_buf_group(17);
+
+            let tls_stream = fiona::tls::server_handshake(stream, make_server_config())
+                .await
+                .unwrap();
+
+            let mut buf = Vec::new();
+            let err = tls_stream.read(&mut buf).await.unwrap_err();
+            assert_eq!(err, fiona::tls::Error::InvalidCiphertext);
+
+            let err = tls_stream.read(&mut buf).await.unwrap_err();
+            assert_eq!(err, fiona::tls::Error::InvalidCiphertext);
+
+            let err = tls_stream.read(&mut buf).await.unwrap_err();
+            assert_eq!(err, fiona::tls::Error::UnexpectedEof);
+        }
+    });
+
+    ex.spawn({
+        let ex = ex.clone();
+        async move {
+            let client = fiona::net::TcpClient::new(&ex)
+                .connect_ipv6(Ipv6Addr::LOCALHOST, port)
+                .await
+                .unwrap();
+
+            client.set_buf_group(17);
+
+            let tls_client = fiona::tls::client_handshake(
+                client.clone(),
+                make_client_config(),
+                "localhost".try_into().unwrap(),
+            )
+            .await
+            .unwrap();
+
+            let (n, _buf) = client.send("hello, world!".as_bytes().to_vec()).await;
+            assert_matches!(n, Ok(13));
+
+            tls_client.write("rawr!".as_bytes()).unwrap();
+            tls_client.flush(16 * 1024).await.unwrap();
+
+            // Let the client object destruct here, which will cause the peer to
+            // see an EOF.
+        }
+    });
+
+    let n = ioc.run();
+    assert_eq!(n, 2);
 }

@@ -37,6 +37,8 @@ pub enum Error {
     CiphertextWriteFailed,
     TcpSendFailed,
     TcpRecvFailed,
+    /// We received an unexpected EOF without first seeing the `close_notify`.
+    UnexpectedEof,
     InternalReadFailed,
     InvalidCiphertext,
     InvalidServerConfiguration,
@@ -147,6 +149,9 @@ where
 
     while n == 0 {
         let bufs = tcp_stream.recv().await.map_err(|_| Error::TcpRecvFailed)?;
+        if bufs.is_empty() {
+            return Err(Error::UnexpectedEof);
+        }
 
         let tls_conn = &mut *tls_stream.borrow_mut();
         for mut b in &bufs {
