@@ -117,17 +117,10 @@ use std::{
 };
 
 mod common;
-
-/// The filesystem module, responsible for allowing users to open files and
-/// read/write them.
 pub mod fs;
-
 pub mod net;
-
 pub mod time;
-
 pub mod timer_wheel;
-
 pub mod tls;
 
 const PAGE_SIZE: usize = 4096;
@@ -1045,7 +1038,7 @@ fn make_io_uring_op(ref_count: *mut RefCount, op_type: OpType) -> IoUringOp {
 ///
 /// # Choosing the Number of Files
 ///
-/// Fiona makes use of [registered files](https://docs.rs/axboe-liburing/latest/liburing_rs/io_uring_registered_files/index.html).
+/// Fiona makes use of [registered files](liburing_rs::io_uring_registered_files).
 /// This means that the `IoContext` owns its own table of file descriptors.
 /// Similar to how most Linux distributions work today with `ulimit -n`, the
 /// user can configure the size of the file table.
@@ -2220,8 +2213,8 @@ impl<T> Future for JoinHandle<T> {
 /// The [`Executor`] is a lightweight, cheaply-copyable handle to a ring and all
 /// of its associated data.
 ///
-/// The `Executor` is the main way a user interacts with the runtime and it's used for [registered buffers](https://docs.rs/axboe-liburing/latest/liburing_rs/io_uring_registered_buffers/index.html)
-/// and [provided buffers](https://docs.rs/axboe-liburing/latest/liburing_rs/io_uring_provided_buffers/index.html).
+/// The `Executor` is the main way a user interacts with the runtime and it's used for [registered buffers](liburing_rs::io_uring_registered_buffers)
+/// and [provided buffers](liburing_rs::io_uring_provided_buffers).
 /// The `Executor` is the mechanism through which callers schedule work, via
 /// [`Executor::spawn`] calls. Callers can also inspect the [`IoContextParams`]
 /// that were used to conigure the ring via [`Executor::get_params`].
@@ -2244,7 +2237,7 @@ impl Executor {
         self.p.buf_groups.borrow().contains_key(&bgid)
     }
 
-    /// Registers a [provided buffer group](https://docs.rs/axboe-liburing/latest/liburing_rs/io_uring_provided_buffers/index.html)
+    /// Registers a [provided buffer group](liburing_rs::io_uring_provided_buffers)
     /// with the ring, under the id `bgid`. The buffer group will contain
     /// `num_bufs` buffers, each with size `buf_len`. This is accomplished
     /// using a single flat allocation, sub-divided accordingly.

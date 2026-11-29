@@ -2,6 +2,9 @@
 // Distributed under the Boost Software License, Version 1.0. (See accompanying
 // file LICENSE.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 
+//! The filesystem module, responsible for allowing users to open files and
+//! read/write them.
+
 use crate::{
     Executor, FdImpl, FixedBuf, OpType, RefCount, add_obj_ref, add_op_ref,
     common::{CancelFuture, CloseFuture, ErasedBuf, make_range},
@@ -54,12 +57,16 @@ impl Drop for FileImpl {
 }
 //-----------------------------------------------------------------------------
 
+/// An owning structure to a file handle that uses a direct descriptor. Can be
+/// cloned.
 #[derive(Debug)]
 pub struct File {
     p: NonNull<FileImpl>,
 }
 
 impl File {
+    /// Open the file at the provided `path`. This function will create the file
+    /// if it does not already exist and permits both reading and writing.
     pub fn open(
         ex: &Executor, path: impl AsRef<Path>,
     ) -> impl Future<Output = Result<File, nix::Error>> + 'static {
@@ -83,6 +90,15 @@ impl File {
         }
     }
 
+    /// Open the file at the provided `path`. This function will create the file
+    /// if it does not already exist and permits both reading and writing.
+    ///
+    /// This function opens the file using `O_DIRECT` which bypasses the page
+    /// cache and requires the usage of [`FixedBufs`](crate::FixedBuf). Because this
+    /// mode bypasses the page cache, all offsets provided to functions like
+    /// [`write_subspan_at_fixed`](crate::fs::File::write_subspan_at_fixed) must
+    /// be aligned to the device's block size otherwise `EINVAL` will be
+    /// returned.
     pub fn open_direct(
         ex: &Executor, path: impl AsRef<Path>,
     ) -> impl Future<Output = Result<File, nix::Error>> + 'static {
@@ -106,6 +122,15 @@ impl File {
         }
     }
 
+    /// Write a portion of the provided [`FixedBuf`] specified by `range` at the
+    /// supplied offset into the underlying file.
+    ///
+    /// This function is used for performing incremental writes of a large
+    /// buffer.
+    ///
+    /// For files opened with [`open_direct`](crate::fs::File::open_direct),
+    /// the `offset` and `range` must form a subspan aligned to the underlying
+    /// storage device's block size otherwise `EINVAL` will be returned.
     pub async fn write_subspan_at_fixed<R: RangeBounds<usize>>(
         &self, range: R, buf: FixedBuf, offset: u64,
     ) -> (Result<usize, nix::Error>, FixedBuf) {
@@ -147,6 +172,12 @@ impl File {
         .await
     }
 
+    /// Write the contents of the supplied [`FixedBuf`] at the supplied offset
+    /// into the underlying file.
+    ///
+    /// For files opened with [`open_direct`](crate::fs::File::open_direct),
+    /// the `offset` and `range` must form a subspan aligned to the underlying
+    /// storage device's block size otherwise `EINVAL` will be returned.
     pub async fn write_at_fixed(
         &self, buf: FixedBuf, offset: u64,
     ) -> (Result<usize, nix::Error>, FixedBuf) {
@@ -194,6 +225,12 @@ impl File {
         .await
     }
 
+    /// Write the contents of `buf` into the underlying file at the supplied
+    /// offset.
+    ///
+    /// For files opened with [`open_direct`](crate::fs::File::open_direct),
+    /// the `offset` must be aligned to the underlying storage device's block
+    /// size otherwise `EINVAL` will be returned.
     pub async fn write_at(
         &self, buf: Vec<u8>, offset: u64,
     ) -> (Result<usize, nix::Error>, Vec<u8>) {
