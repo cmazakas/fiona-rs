@@ -841,6 +841,8 @@ fn file_read_write_non_fixed() {
 fn file_read_write_direct() {
     // Test reading/writing for a file opened in O_DIRECT mode.
 
+    const NUM_BUFS: usize = 128;
+
     let mut ioc = fiona::IoContext::new();
     let ex = ioc.get_executor();
 
@@ -850,9 +852,10 @@ fn file_read_write_direct() {
             let pathname = "tests/data/fiona_test_file_read_write_direct";
 
             let file = fiona::fs::File::open_direct(&ex, pathname).await.unwrap();
-            ex.register_fixed_buffers(16, 1024).unwrap();
+            ex.register_fixed_buffers((2 * NUM_BUFS).try_into().unwrap(), 1024)
+                .unwrap();
 
-            let mut message = vec![0; 8 * 1024];
+            let mut message = vec![0; NUM_BUFS * 1024];
             {
                 let mut rng = rand::rngs::StdRng::from_os_rng();
                 rand::RngCore::fill_bytes(&mut rng, &mut message);
@@ -861,7 +864,7 @@ fn file_read_write_direct() {
             let mut fixed_bufs = Vec::new();
             {
                 let mut msg = &message[..];
-                for i in 0..8 {
+                for i in 0..NUM_BUFS {
                     let mut buf = ex.get_fixed_buf().unwrap();
                     assert_eq!(buf.buf_idx(), i as _);
 
@@ -888,7 +891,7 @@ fn file_read_write_direct() {
             let mut total = 0;
 
             let mut assembled_msg = Vec::new();
-            for _ in 0..8 {
+            for _ in 0..NUM_BUFS {
                 let buf = ex.get_fixed_buf().unwrap();
 
                 let (n, buf) = file.read_at_fixed(buf, total).await;

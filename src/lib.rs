@@ -83,13 +83,17 @@ use liburing_rs::{
     io_uring_submit_and_wait_timeout, io_uring_unregister_buf_ring, io_uring_unregister_buffers,
     iovec,
 };
-use nix::{errno::Errno, sys::socket::SockaddrStorage};
+use nix::{
+    errno::Errno,
+    libc::{free, posix_memalign},
+    sys::socket::SockaddrStorage,
+};
 use slotmap::{DefaultKey, KeyData};
 use std::{
     alloc::Layout,
     cell::{RefCell, SyncUnsafeCell, UnsafeCell},
     collections::{HashMap, VecDeque},
-    ffi::CString,
+    ffi::{CString, c_void},
     fmt::Debug,
     future::Future,
     marker::PhantomData,
@@ -125,6 +129,8 @@ pub mod time;
 pub mod timer_wheel;
 
 pub mod tls;
+
+const PAGE_SIZE: usize = 4096;
 
 //-----------------------------------------------------------------------------
 
@@ -663,9 +669,31 @@ impl<'a> Iterator for BorrowedBufsIterator<'a> {
 
 //-----------------------------------------------------------------------------
 
+#[derive(Debug)]
+struct PageAlignedBuf {
+    p: *mut c_void,
+}
+
+impl PageAlignedBuf {
+    fn new(buf_len: usize) -> Result<PageAlignedBuf, Errno> {
+        let mut memptr = null_mut();
+        let ret = unsafe { posix_memalign(&raw mut memptr, PAGE_SIZE, buf_len) };
+        if ret != 0 {
+            return Err(Errno::from_raw(ret));
+        }
+        Ok(PageAlignedBuf { p: memptr })
+    }
+}
+
+impl Drop for PageAlignedBuf {
+    fn drop(&mut self) {
+        unsafe { free(self.p) };
+    }
+}
+
 #[derive(Default, Debug)]
 struct FixedBufs {
-    buf: Vec<u8>,
+    bufs: Vec<PageAlignedBuf>,
     iovecs: Vec<iovec>,
     free_bufs: VecDeque<usize>,
 }
@@ -833,7 +861,7 @@ impl Drop for IoContextFrame {
         }
         buf_groups.clear();
 
-        if !self.fixed_bufs.borrow().buf.is_empty() {
+        if !self.fixed_bufs.borrow().bufs.is_empty() {
             unsafe { io_uring_unregister_buffers(ring) };
         }
 
@@ -2336,26 +2364,27 @@ impl Executor {
     /// ```
     pub fn register_fixed_buffers(&self, num_bufs: u32, buf_len: usize) -> Result<(), nix::Error> {
         assert!(
-            self.p.fixed_bufs.borrow().buf.is_empty(),
+            self.p.fixed_bufs.borrow().bufs.is_empty(),
             "A fixed buffer sequence is already registered."
         );
+
+        Layout::from_size_align(buf_len, PAGE_SIZE).expect("Buffer length overflow.");
 
         let ring = self.ring();
         let nr_iovecs = num_bufs;
 
-        let mut buf = vec![
-            0_u8;
-            (num_bufs as usize)
-                .checked_mul(buf_len)
-                .expect("Buffer length overflow.")
-        ];
-
+        let mut bufs = Vec::with_capacity(num_bufs as _);
         let mut iovecs = Vec::with_capacity(num_bufs as _);
-        for i in 0..num_bufs {
-            iovecs.push(iovec {
-                iov_base: unsafe { buf.as_mut_ptr().add(i as usize * buf_len).cast() },
+
+        for _ in 0..num_bufs {
+            let buf = PageAlignedBuf::new(buf_len)?;
+            let iov = iovec {
+                iov_base: buf.p,
                 iov_len: buf_len,
-            });
+            };
+
+            iovecs.push(iov);
+            bufs.push(buf);
         }
 
         let mut free_bufs = VecDeque::new();
@@ -2364,7 +2393,7 @@ impl Executor {
         }
 
         let mut registered_bufs = FixedBufs {
-            buf,
+            bufs,
             iovecs,
             free_bufs,
         };
