@@ -3,6 +3,7 @@
 // file LICENSE.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 
 use std::{
+    assert_matches,
     future::poll_fn,
     path::Path,
     pin::{Pin, pin},
@@ -917,6 +918,19 @@ fn file_read_write_direct() {
                 assert_eq!(n.unwrap_err(), EINVAL);
 
                 let _ = buf;
+
+                // We shouldn't explicitly _need_ fixed buffers to use O_DIRECT.
+                let (n, _buf) = file.read_at(vec![0_u8; 1024], 0).await;
+                assert_matches!(n, Ok(1024));
+
+                let (n, _buf) = file.write_at(vec![0_u8; 1024], 0).await;
+                assert_matches!(n, Ok(1024));
+
+                let (n, _buf) = file.read_at(vec![0_u8; 1024], 13).await;
+                assert_matches!(n, Err(EINVAL));
+
+                let (n, _buf) = file.write_at(vec![0_u8; 1024], 13).await;
+                assert_matches!(n, Err(EINVAL));
             }
         }
     });
