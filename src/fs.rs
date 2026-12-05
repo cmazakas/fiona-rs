@@ -184,6 +184,12 @@ impl File {
         self.write_subspan_at_fixed(.., buf, offset).await
     }
 
+    /// Write the contents of the subspan specified by `range` of the supplied
+    /// [`FixedBuf`] at the supplied offset into the underlying file.
+    ///
+    /// For files opened with [`open_direct`](crate::fs::File::open_direct),
+    /// the `offset` and `range` must form a subspan aligned to the underlying
+    /// storage device's block size otherwise `EINVAL` will be returned.
     pub async fn write_subspan_at<R: RangeBounds<usize>>(
         &self, range: R, buf: Vec<u8>, offset: u64,
     ) -> (Result<usize, nix::Error>, Vec<u8>) {
@@ -237,6 +243,12 @@ impl File {
         self.write_subspan_at(.., buf, offset).await
     }
 
+    /// Read the contents of the file into a subset of the [`FixedBuf`]
+    /// specified by `range`, starting from the provided offset into the file.
+    ///
+    /// For files opened with [`open_direct`](crate::fs::File::open_direct),
+    /// the `offset` must be aligned to the underlying storage device's block
+    /// size otherwise `EINVAL` will be returned.
     pub async fn read_subspan_at_fixed<R: RangeBounds<usize>>(
         &self, range: R, buf: FixedBuf, offset: u64,
     ) -> (Result<usize, nix::Error>, FixedBuf) {
@@ -277,12 +289,24 @@ impl File {
         .await
     }
 
+    /// Read the contents of the file into the [`FixedBuf`], starting from the
+    /// provided offset into the file.
+    ///
+    /// For files opened with [`open_direct`](crate::fs::File::open_direct),
+    /// the `offset` must be aligned to the underlying storage device's block
+    /// size otherwise `EINVAL` will be returned.
     pub async fn read_at_fixed(
         &self, buf: FixedBuf, offset: u64,
     ) -> (Result<usize, nix::Error>, FixedBuf) {
         self.read_subspan_at_fixed(.., buf, offset).await
     }
 
+    /// Read the contents of the file into a subset of the provided buffer
+    /// specified by `range`, starting from the specified offset of the file.
+    ///
+    /// For files opened with [`open_direct`](crate::fs::File::open_direct),
+    /// the `offset` must be aligned to the underlying storage device's block
+    /// size otherwise `EINVAL` will be returned.
     pub async fn read_subspan_at<R: RangeBounds<usize>>(
         &self, range: R, buf: Vec<u8>, offset: u64,
     ) -> (Result<usize, nix::Error>, Vec<u8>) {
@@ -323,10 +347,19 @@ impl File {
         .await
     }
 
+    /// Read the contents of the file into the provided buffer, starting from
+    /// the specified offset of the file.
+    ///
+    /// For files opened with [`open_direct`](crate::fs::File::open_direct),
+    /// the `offset` must be aligned to the underlying storage device's block
+    /// size otherwise `EINVAL` will be returned.
     pub async fn read_at(&self, buf: Vec<u8>, offset: u64) -> (Result<usize, nix::Error>, Vec<u8>) {
         self.read_subspan_at(.., buf, offset).await
     }
 
+    /// Unreliably schedule a cancellation of all the active I/O operations
+    /// associated with this file. In general, most file I/O cannot be cancelled
+    /// but in certain cases, it will succeed.
     pub async fn cancel(&self) -> Result<(), nix::Error> {
         assert!(unsafe { !(*self.p.as_ptr()).fd_impl.cancel_pending });
 
@@ -366,6 +399,7 @@ impl File {
         .await
     }
 
+    /// Schedule a close of the underlying fd.
     pub async fn close(&self) -> Result<(), nix::Error> {
         assert!(unsafe { !(*self.p.as_ptr()).fd_impl.close_pending });
 
