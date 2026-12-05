@@ -938,3 +938,80 @@ fn file_read_write_direct() {
     let n = ioc.run();
     assert_eq!(n, 1);
 }
+
+#[test]
+fn file_direct_io_multiple_pages() {
+    // Test O_DIRECT reading and writing across multiple pages.
+
+    const NUM_BUFS: usize = 128;
+    const PAGE_SIZE: usize = 4096;
+    const BUF_LEN: usize = 3 * PAGE_SIZE;
+
+    let mut ioc = fiona::IoContext::new();
+    let ex = ioc.get_executor();
+
+    ex.spawn({
+        let ex = ex.clone();
+        async move {
+            let pathname = "tests/data/fiona_test_file_direct_io_multiple_pages";
+
+            let file = fiona::fs::File::open_direct(&ex, pathname).await.unwrap();
+            ex.register_fixed_buffers(NUM_BUFS.try_into().unwrap(), BUF_LEN)
+                .unwrap();
+
+            let mut message = vec![0; NUM_BUFS * BUF_LEN];
+            {
+                let mut rng = rand::rngs::StdRng::from_os_rng();
+                rand::RngCore::fill_bytes(&mut rng, &mut message);
+            }
+
+            let mut fixed_bufs = Vec::new();
+            {
+                let mut msg = &message[..];
+                for i in 0..NUM_BUFS {
+                    let mut buf = ex.get_fixed_buf().unwrap();
+                    assert_eq!(buf.buf_idx(), i as _);
+
+                    let (to_write, remaining) = msg.split_at(BUF_LEN);
+                    msg = remaining;
+
+                    buf.as_mut_slice().copy_from_slice(to_write);
+                    fixed_bufs.push(buf);
+                }
+            }
+
+            let mut offset = 0;
+            for buf in fixed_bufs {
+                let (written, b) = file.write_at_fixed(buf, offset).await;
+                offset += written.unwrap() as u64;
+                assert_eq!(written.unwrap(), b.len());
+            }
+
+            let content = std::fs::read(pathname).unwrap();
+            assert_eq!(message.len(), content.len());
+            assert!(message == content);
+
+            // Now read back what we wrote.
+            let mut total = 0;
+
+            let mut assembled_msg = Vec::new();
+            for _ in 0..NUM_BUFS {
+                let buf = ex.get_fixed_buf().unwrap();
+
+                let (n, buf) = file.read_at_fixed(buf, total).await;
+                assert!(n.is_ok());
+
+                let n = n.unwrap();
+                total += n as u64;
+
+                assembled_msg.extend_from_slice(&buf[..n]);
+            }
+
+            assert_eq!(total, message.len() as u64);
+            assert_eq!(assembled_msg, message);
+        }
+    });
+
+    let n = ioc.run();
+    assert_eq!(n, 1);
+}
