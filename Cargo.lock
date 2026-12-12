@@ -92,7 +92,7 @@ dependencies = [
 [[package]]
 name = "axboe-liburing"
 version = "2.16.0"
-source = "git+https://github.com/cmazakas/liburing.git?rev=1c776d6129f77c7f2db61421bb1842ae72897214#1c776d6129f77c7f2db61421bb1842ae72897214"
+source = "git+https://github.com/cmazakas/liburing.git?rev=d51671aa2efa32cebca3e4ed822c3bc8689ae3b1#d51671aa2efa32cebca3e4ed822c3bc8689ae3b1"
 dependencies = [
  "bindgen",
 ]
