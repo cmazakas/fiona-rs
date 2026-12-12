@@ -11,4 +11,5 @@ cargo +bsan \
     -Z build-std \
     --target x86_64-unknown-linux-gnu \
     --features bsan \
+    --profile release-with-debug \
     "$@"
