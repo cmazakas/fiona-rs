@@ -173,8 +173,6 @@ clear
 
 export BSAN_OPTIONS=stacktrace_max_len=32
 
-rm /tmp/fiona* || echo 0
-
 ./bsan.sh \
     -- \
     --test-threads=1 \
