@@ -66,7 +66,8 @@ pub struct File {
 
 impl File {
     /// Open the file at the provided `path`. This function will create the file
-    /// if it does not already exist and permits both reading and writing.
+    /// if it does not already exist, and it grants read and write permission
+    /// (equivalent to `S_IRUSR | S_IWUSR | S_IWGRP | S_IRGRP | S_IROTH`).
     pub fn open(
         ex: &Executor, path: impl AsRef<Path>,
     ) -> impl Future<Output = Result<File, nix::Error>> + 'static {
@@ -91,14 +92,16 @@ impl File {
     }
 
     /// Open the file at the provided `path`. This function will create the file
-    /// if it does not already exist and permits both reading and writing.
+    /// if it does not already exist, and it grants read and write permission
+    /// (equivalent to `S_IRUSR | S_IWUSR | S_IWGRP | S_IRGRP | S_IROTH`).
     ///
-    /// This function opens the file using `O_DIRECT` which bypasses the page
-    /// cache and requires the usage of [`FixedBufs`](crate::FixedBuf). Because this
-    /// mode bypasses the page cache, all offsets provided to functions like
-    /// [`write_subspan_at_fixed`](crate::fs::File::write_subspan_at_fixed) must
-    /// be aligned to the device's block size otherwise `EINVAL` will be
-    /// returned.
+    /// This function opens the file using `O_DIRECT`, which enables the
+    /// kernel's page cache to be bypassed for file reads and writes under
+    /// certain conditions.
+    ///
+    /// Some filesystems will reject read and write operations that are not
+    /// properly aligned to the device's block size and will instead return
+    /// EINVAL.
     pub fn open_direct(
         ex: &Executor, path: impl AsRef<Path>,
     ) -> impl Future<Output = Result<File, nix::Error>> + 'static {
@@ -131,6 +134,9 @@ impl File {
     /// For files opened with [`open_direct`](crate::fs::File::open_direct),
     /// the `offset` and `range` must form a subspan aligned to the underlying
     /// storage device's block size otherwise `EINVAL` will be returned.
+    ///
+    /// Returns a tuple containing a Result of either bytes written or an error,
+    /// along with the buffer originally used by the request.
     pub async fn write_subspan_at_fixed<R: RangeBounds<usize>>(
         &self, range: R, buf: FixedBuf, offset: u64,
     ) -> (Result<usize, nix::Error>, FixedBuf) {
@@ -178,6 +184,9 @@ impl File {
     /// For files opened with [`open_direct`](crate::fs::File::open_direct),
     /// the `offset` and `range` must form a subspan aligned to the underlying
     /// storage device's block size otherwise `EINVAL` will be returned.
+    ///
+    /// Returns a tuple containing a Result of either bytes written or an error,
+    /// along with the buffer originally used by the request.
     pub async fn write_at_fixed(
         &self, buf: FixedBuf, offset: u64,
     ) -> (Result<usize, nix::Error>, FixedBuf) {
@@ -190,6 +199,9 @@ impl File {
     /// For files opened with [`open_direct`](crate::fs::File::open_direct),
     /// the `offset` and `range` must form a subspan aligned to the underlying
     /// storage device's block size otherwise `EINVAL` will be returned.
+    ///
+    /// Returns a tuple containing a Result of either bytes written or an error,
+    /// along with the buffer originally used by the request.
     pub async fn write_subspan_at<R: RangeBounds<usize>>(
         &self, range: R, buf: Vec<u8>, offset: u64,
     ) -> (Result<usize, nix::Error>, Vec<u8>) {
@@ -237,6 +249,9 @@ impl File {
     /// For files opened with [`open_direct`](crate::fs::File::open_direct),
     /// the `offset` must be aligned to the underlying storage device's block
     /// size otherwise `EINVAL` will be returned.
+    ///
+    /// Returns a tuple containing a Result of either bytes written or an error,
+    /// along with the buffer originally used by the request.
     pub async fn write_at(
         &self, buf: Vec<u8>, offset: u64,
     ) -> (Result<usize, nix::Error>, Vec<u8>) {
@@ -249,6 +264,9 @@ impl File {
     /// For files opened with [`open_direct`](crate::fs::File::open_direct),
     /// the `offset` must be aligned to the underlying storage device's block
     /// size otherwise `EINVAL` will be returned.
+    ///
+    /// Returns a tuple containing a Result of either bytes written or an error,
+    /// along with the buffer originally used by the request.
     pub async fn read_subspan_at_fixed<R: RangeBounds<usize>>(
         &self, range: R, buf: FixedBuf, offset: u64,
     ) -> (Result<usize, nix::Error>, FixedBuf) {
@@ -295,6 +313,9 @@ impl File {
     /// For files opened with [`open_direct`](crate::fs::File::open_direct),
     /// the `offset` must be aligned to the underlying storage device's block
     /// size otherwise `EINVAL` will be returned.
+    ///
+    /// Returns a tuple containing a Result of either bytes written or an error,
+    /// along with the buffer originally used by the request.
     pub async fn read_at_fixed(
         &self, buf: FixedBuf, offset: u64,
     ) -> (Result<usize, nix::Error>, FixedBuf) {
@@ -307,6 +328,9 @@ impl File {
     /// For files opened with [`open_direct`](crate::fs::File::open_direct),
     /// the `offset` must be aligned to the underlying storage device's block
     /// size otherwise `EINVAL` will be returned.
+    ///
+    /// Returns a tuple containing a Result of either bytes written or an error,
+    /// along with the buffer originally used by the request.
     pub async fn read_subspan_at<R: RangeBounds<usize>>(
         &self, range: R, buf: Vec<u8>, offset: u64,
     ) -> (Result<usize, nix::Error>, Vec<u8>) {
@@ -353,6 +377,9 @@ impl File {
     /// For files opened with [`open_direct`](crate::fs::File::open_direct),
     /// the `offset` must be aligned to the underlying storage device's block
     /// size otherwise `EINVAL` will be returned.
+    ///
+    /// Returns a tuple containing a Result of either bytes written or an error,
+    /// along with the buffer originally used by the request.
     pub async fn read_at(&self, buf: Vec<u8>, offset: u64) -> (Result<usize, nix::Error>, Vec<u8>) {
         self.read_subspan_at(.., buf, offset).await
     }
