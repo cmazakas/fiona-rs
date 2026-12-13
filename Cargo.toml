@@ -59,3 +59,7 @@ harness = false
 [[bench]]
 name = "ring_msg"
 harness = false
+
+[package.metadata.docs.rs]
+features = ["liburing_rs_doc"]
+rustdoc-args = ["--cfg", "docsrs"]
